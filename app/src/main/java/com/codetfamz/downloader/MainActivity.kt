@@ -1,5 +1,6 @@
 package com.codetfamz.downloader
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -39,16 +40,17 @@ import java.io.File
 val Bg = Color(0xFF0B1226)
 val Panel = Color(0xFF111A33)
 val Green = Color(0xFF2EE66B)
-val Muted = Color(0xFF8B98B8)
+val Muted = Color(0xFF8A94AD)
+
+data class HistoryItem(val url: String, val fileName: String)
+data class DownloadedFile(val uri: Uri, val name: String, val size: Long, val mime: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
-                    DownloaderScreen()
-                }
+                Surface(modifier = Modifier.fillMaxSize(), color = Bg) { DownloaderScreen() }
             }
         }
     }
@@ -59,13 +61,19 @@ fun DownloaderScreen() {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("codetfamz", Context.MODE_PRIVATE) }
 
     var page by remember { mutableStateOf("download") }
     var url by remember { mutableStateOf("") }
+    var format by remember { mutableStateOf("Terbaik") }
     var status by remember { mutableStateOf("Menyiapkan mesin download...") }
     var progress by remember { mutableFloatStateOf(0f) }
     var busy by remember { mutableStateOf(true) }
     var ready by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+
+    var history by remember { mutableStateOf(loadHistory(prefs)) }
+    var files by remember { mutableStateOf<List<DownloadedFile>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -73,7 +81,7 @@ fun DownloaderScreen() {
                 YoutubeDL.getInstance().init(context)
                 FFmpeg.getInstance().init(context)
                 ready = true
-                status = "Siap. Paste link video, lalu pilih Video atau MP3."
+                status = "Siap. Paste link, pilih resolusi, beres."
             } catch (e: Exception) {
                 status = "Mesin gagal disiapkan: ${e.message}"
             }
@@ -81,11 +89,18 @@ fun DownloaderScreen() {
         }
     }
 
-    fun download(audioOnly: Boolean) {
+    LaunchedEffect(page, refresh) {
+        if (page == "video") {
+            files = withContext(Dispatchers.IO) { loadDownloadedFiles(context) }
+        }
+    }
+
+    fun download() {
         if (url.isBlank()) {
             status = "Link-nya masih kosong bro."
             return
         }
+        val link = url.trim()
         busy = true
         progress = 0f
         status = "Mulai download..."
@@ -95,15 +110,26 @@ fun DownloaderScreen() {
                 dir.deleteRecursively()
                 dir.mkdirs()
 
-                val request = YoutubeDLRequest(url.trim())
+                val request = YoutubeDLRequest(link)
                 request.addOption("--no-playlist")
                 request.addOption("--restrict-filenames")
                 request.addOption("-o", File(dir, "%(title).70s.%(ext)s").absolutePath)
-                if (audioOnly) {
+
+                if (format == "MP3") {
                     request.addOption("-x")
                     request.addOption("--audio-format", "mp3")
                 } else {
-                    request.addOption("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best")
+                    val height = when (format) {
+                        "1080p" -> "[height<=1080]"
+                        "720p" -> "[height<=720]"
+                        "480p" -> "[height<=480]"
+                        "360p" -> "[height<=360]"
+                        else -> ""
+                    }
+                    request.addOption(
+                        "-f",
+                        "bestvideo$height[ext=mp4]+bestaudio[ext=m4a]/best$height[ext=mp4]/best$height/best"
+                    )
                     request.addOption("--merge-output-format", "mp4")
                 }
 
@@ -115,6 +141,12 @@ fun DownloaderScreen() {
                 val file = dir.listFiles()?.maxByOrNull { it.lastModified() }
                     ?: throw Exception("File hasil download tidak ditemukan")
                 val saved = saveToDownloads(context, file)
+
+                val newHistory = (listOf(HistoryItem(link, file.name)) + history).take(50)
+                history = newHistory
+                saveHistory(prefs, newHistory)
+                refresh++
+
                 progress = 100f
                 status = "Selesai. Tersimpan di $saved"
             } catch (e: Exception) {
@@ -125,11 +157,10 @@ fun DownloaderScreen() {
     }
 
     Column(modifier = Modifier.fillMaxSize().background(Bg)) {
-        // Header
-        Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 36.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
             Text(
                 "codetfamz_",
-                color = Color.White,
+                color = Green,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 fontSize = 20.sp
@@ -142,12 +173,11 @@ fun DownloaderScreen() {
             )
         }
 
-        // Isi halaman
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             when (page) {
@@ -158,72 +188,104 @@ fun DownloaderScreen() {
                             color = Color.White,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 26.sp
+                            fontSize = 28.sp
                         )
                         Text(
                             "Downloader",
                             color = Green,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 26.sp
+                            fontSize = 28.sp
                         )
                     }
                     Text(
                         "// paste link, pilih resolusi, beres.",
                         color = Muted,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp
+                        fontFamily = FontFamily.Monospace
                     )
 
                     OutlinedTextField(
                         value = url,
                         onValueChange = { url = it },
-                        label = { Text("https://...", fontFamily = FontFamily.Monospace) },
+                        label = { Text("Link video") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = false,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Green,
                             unfocusedBorderColor = Muted,
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
+                            cursorColor = Green,
                             focusedLabelColor = Green,
-                            unfocusedLabelColor = Muted,
-                            cursorColor = Green
+                            unfocusedLabelColor = Muted
                         )
                     )
 
                     OutlinedButton(
                         onClick = { url = clipboard.getText()?.text ?: "" },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
-                    ) { Text("> paste dari clipboard", fontFamily = FontFamily.Monospace) }
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "Paste dari Clipboard",
+                            color = Green,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(
-                            onClick = { download(false) },
-                            enabled = ready && !busy,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Green,
-                                contentColor = Color.Black
-                            )
-                        ) {
-                            Text(
-                                "Download Video",
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
-                            )
+                    Text(
+                        "> resolusi / format",
+                        color = Green,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    listOf("Terbaik", "1080p", "720p", "480p", "360p", "MP3")
+                        .chunked(3)
+                        .forEach { rowItems ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                rowItems.forEach { item ->
+                                    val selected = format == item
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .background(
+                                                if (selected) Green else Panel,
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (selected) Green else Muted,
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .clickable { format = item }
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            item,
+                                            color = if (selected) Color.Black else Color.White,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
 
-                        OutlinedButton(
-                            onClick = { download(true) },
-                            enabled = ready && !busy,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
-                        ) { Text("Download MP3", fontFamily = FontFamily.Monospace) }
+                    Button(
+                        onClick = { download() },
+                        enabled = ready && !busy,
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Green,
+                            contentColor = Color.Black
+                        )
+                    ) {
+                        Text(
+                            if (format == "MP3") "Download MP3" else "Download $format",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
                     }
 
                     if (busy) {
@@ -241,10 +303,11 @@ fun DownloaderScreen() {
                         }
                     }
 
-                    Text(status, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                    Text(status, color = Color.White, fontFamily = FontFamily.Monospace)
 
-                    TextButton(
+                    OutlinedButton(
                         enabled = ready && !busy,
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             busy = true
                             status = "Mengupdate mesin download..."
@@ -261,28 +324,166 @@ fun DownloaderScreen() {
                         }
                     ) {
                         Text(
-                            "> update mesin download",
+                            "Update Mesin Download",
                             color = Muted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp
+                            fontFamily = FontFamily.Monospace
                         )
                     }
                 }
 
                 "history" -> {
-                    PageTitle("History", "// link yang pernah lu pake.")
-                    EmptyBox("Belum ada history.\nNanti kita bikin kesimpen otomatis di tahap 2.")
+                    Text(
+                        "> history",
+                        color = Green,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp
+                    )
+                    if (history.isEmpty()) {
+                        Text(
+                            "// belum ada history. Download dulu bro.",
+                            color = Muted,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    } else {
+                        history.forEach { item ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Panel, RoundedCornerShape(10.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    item.fileName,
+                                    color = Color.White,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    item.url,
+                                    color = Muted,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp
+                                )
+                                Button(
+                                    onClick = {
+                                        url = item.url
+                                        page = "download"
+                                        status = "Link dari history siap. Pilih resolusi, terus Download."
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Green,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Text("Download Lagi", fontFamily = FontFamily.Monospace)
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                history = emptyList()
+                                saveHistory(prefs, emptyList())
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Hapus Semua History",
+                                color = Color.Red,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
                 }
 
                 "video" -> {
-                    PageTitle("Video Download", "// file di folder downloads, bisa diputar & dihapus.")
-                    EmptyBox("Belum ada daftar file.\nNanti kita bikin di tahap 3.")
+                    Text(
+                        "> video download",
+                        color = Green,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp
+                    )
+                    if (files.isEmpty()) {
+                        Text(
+                            "// belum ada file. Hasil download muncul di sini.",
+                            color = Muted,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    } else {
+                        files.forEach { file ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Panel, RoundedCornerShape(10.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    file.name,
+                                    color = Color.White,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "%.1f MB".format(file.size / 1024.0 / 1024.0),
+                                    color = Muted,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(
+                                        onClick = {
+                                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(
+                                                    file.uri,
+                                                    file.mime.ifBlank { "/" }
+                                                )
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(intent)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Green,
+                                            contentColor = Color.Black
+                                        )
+                                    ) { Text("▶ Putar", fontFamily = FontFamily.Monospace) }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch(Dispatchers.IO) {
+                                                context.contentResolver.delete(file.uri, null, null)
+                                                refresh++
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            "Hapus",
+                                            color = Color.Red,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 "donate" -> {
-                    PageTitle(
-                        "Donate",
-                        "// tool ini gratis. kalau ngebantu, traktir kopi boleh banget."
+                    Text(
+                        "> donate",
+                        color = Green,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp
+                    )
+                    Text(
+                        "// aplikasi ini gratis. Kalau ngebantu, traktir kopi lewat Saweria ya.",
+                        color = Muted,
+                        fontFamily = FontFamily.Monospace
                     )
                     Button(
                         onClick = {
@@ -293,75 +494,103 @@ fun DownloaderScreen() {
                                 )
                             )
                         },
-                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Green,
                             contentColor = Color.Black
                         )
                     ) {
                         Text(
-                            "Donasi di Saweria",
+                            "Donate via Saweria",
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    Text(
+                        "saweria.co/codetfamz8",
+                        color = Muted,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Panel).padding(vertical = 10.dp)
+        ) {
+            listOf(
+                "download" to "> download",
+                "history" to "> history",
+                "video" to "> video",
+                "donate" to "> donate"
+            ).forEach { (key, label) ->
+                Box(
+                    modifier = Modifier.weight(1f).clickable { page = key }
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        color = if (page == key) Green else Muted,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = if (page == key) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }
+    }
+}
 
-        // Menu bawah
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Panel)
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            MenuItem("> download", page == "download") { page = "download" }
-            MenuItem("> history", page == "history") { page = "history" }
-            MenuItem("> video", page == "video") { page = "video" }
-            MenuItem("> donate", page == "donate") { page = "donate" }
+fun loadHistory(prefs: android.content.SharedPreferences): List<HistoryItem> {
+    val raw = prefs.getString("history", "") ?: ""
+    if (raw.isBlank()) return emptyList()
+    return raw.lines().mapNotNull { line ->
+        val parts = line.split("\t")
+        if (parts.size >= 2) HistoryItem(parts[0], parts[1]) else null
+    }
+}
+
+fun saveHistory(prefs: android.content.SharedPreferences, history: List<HistoryItem>) {
+    prefs.edit()
+        .putString("history", history.joinToString("\n") { "${it.url}\t${it.fileName}" })
+        .apply()
+}
+
+fun loadDownloadedFiles(context: Context): List<DownloadedFile> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
+    val result = mutableListOf<DownloadedFile>()
+    val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    val projection = arrayOf(
+        MediaStore.MediaColumns._ID,
+        MediaStore.MediaColumns.DISPLAY_NAME,
+        MediaStore.MediaColumns.SIZE,
+        MediaStore.MediaColumns.MIME_TYPE
+    )
+    context.contentResolver.query(
+        collection,
+        projection,
+        "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+        arrayOf("%CodetFamz%"),
+        "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+        val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+        val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+        val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+        while (cursor.moveToNext()) {
+            result.add(
+                DownloadedFile(
+                    uri = ContentUris.withAppendedId(collection, cursor.getLong(idCol)),
+                    name = cursor.getString(nameCol) ?: "file",
+                    size = cursor.getLong(sizeCol),
+                    mime = cursor.getString(mimeCol) ?: ""
+                )
+            )
         }
     }
-}
-
-@Composable
-fun PageTitle(title: String, subtitle: String) {
-    Text(
-        title,
-        color = Color.White,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Bold,
-        fontSize = 26.sp
-    )
-    Text(subtitle, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-}
-
-@Composable
-fun EmptyBox(text: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, Muted, RoundedCornerShape(8.dp))
-            .background(Panel, RoundedCornerShape(8.dp))
-            .padding(16.dp)
-    ) {
-        Text(text, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-    }
-}
-
-@Composable
-fun MenuItem(label: String, active: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (active) Green else Muted,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-        fontSize = 12.sp,
-        modifier = Modifier
-            .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 6.dp)
-    )
+    return result
 }
 
 fun saveToDownloads(context: Context, file: File): String {

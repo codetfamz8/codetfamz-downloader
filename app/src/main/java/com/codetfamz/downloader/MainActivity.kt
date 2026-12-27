@@ -490,7 +490,7 @@ fun DownloaderScreen() {
                             context.startActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
-                                    Uri.parse("https://saweria.co/codetfamz8")
+                                    Uri.parse("https://saweria.co/codetfamz")
                                 )
                             )
                         },
@@ -507,7 +507,7 @@ fun DownloaderScreen() {
                         )
                     }
                     Text(
-                        "saweria.co/codetfamz8",
+                        "saweria.co/codetfamz",
                         color = Muted,
                         fontFamily = FontFamily.Monospace
                     )

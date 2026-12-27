@@ -2,21 +2,32 @@ package com.codetfamz.downloader
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -25,12 +36,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+val Bg = Color(0xFF0B1226)
+val Panel = Color(0xFF111A33)
+val Green = Color(0xFF2EE66B)
+val Muted = Color(0xFF8B98B8)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize()) { DownloaderScreen() }
+                Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
+                    DownloaderScreen()
+                }
             }
         }
     }
@@ -42,6 +60,7 @@ fun DownloaderScreen() {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
+    var page by remember { mutableStateOf("download") }
     var url by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Menyiapkan mesin download...") }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -105,69 +124,244 @@ fun DownloaderScreen() {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text("CodetFamz Downloader", style = MaterialTheme.typography.headlineMedium)
-        Text("Download video atau audio dari link yang kamu punya hak untuk menyimpannya.")
-
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("Link video") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = false
-        )
-
-        OutlinedButton(
-            onClick = { url = clipboard.getText()?.text ?: "" },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Paste dari Clipboard") }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(
-                onClick = { download(false) },
-                enabled = ready && !busy,
-                modifier = Modifier.weight(1f)
-            ) { Text("Download Video") }
-
-            Button(
-                onClick = { download(true) },
-                enabled = ready && !busy,
-                modifier = Modifier.weight(1f)
-            ) { Text("Download MP3") }
+    Column(modifier = Modifier.fillMaxSize().background(Bg)) {
+        // Header
+        Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 36.dp)) {
+            Text(
+                "codetfamz_",
+                color = Color.White,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp
+            )
+            Text(
+                "// downloader v2.0",
+                color = Muted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp
+            )
         }
 
-        OutlinedButton(
-            enabled = ready && !busy,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                busy = true
-                status = "Mengupdate mesin download..."
-                scope.launch(Dispatchers.IO) {
-                    status = try {
-                        val result = YoutubeDL.getInstance()
-                            .updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
-                        "Update selesai: $result"
-                    } catch (e: Exception) {
-                        "Update gagal: ${e.message}"
+        // Isi halaman
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            when (page) {
+                "download" -> {
+                    Row {
+                        Text(
+                            "CodetFamz ",
+                            color = Color.White,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 26.sp
+                        )
+                        Text(
+                            "Downloader",
+                            color = Green,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 26.sp
+                        )
                     }
-                    busy = false
+                    Text(
+                        "// paste link, pilih resolusi, beres.",
+                        color = Muted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp
+                    )
+
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text("https://...", fontFamily = FontFamily.Monospace) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = false,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Green,
+                            unfocusedBorderColor = Muted,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedLabelColor = Green,
+                            unfocusedLabelColor = Muted,
+                            cursorColor = Green
+                        )
+                    )
+
+                    OutlinedButton(
+                        onClick = { url = clipboard.getText()?.text ?: "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
+                    ) { Text("> paste dari clipboard", fontFamily = FontFamily.Monospace) }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(
+                            onClick = { download(false) },
+                            enabled = ready && !busy,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Green,
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Text(
+                                "Download Video",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { download(true) },
+                            enabled = ready && !busy,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
+                        ) { Text("Download MP3", fontFamily = FontFamily.Monospace) }
+                    }
+
+                    if (busy) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Green,
+                            trackColor = Panel
+                        )
+                        if (progress > 0f) {
+                            Text(
+                                "Progress: ${progress.toInt()}%",
+                                color = Green,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+
+                    Text(status, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+
+                    TextButton(
+                        enabled = ready && !busy,
+                        onClick = {
+                            busy = true
+                            status = "Mengupdate mesin download..."
+                            scope.launch(Dispatchers.IO) {
+                                status = try {
+                                    val result = YoutubeDL.getInstance()
+                                        .updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
+                                    "Update selesai: $result"
+                                } catch (e: Exception) {
+                                    "Update gagal: ${e.message}"
+                                }
+                                busy = false
+                            }
+                        }
+                    ) {
+                        Text(
+                            "> update mesin download",
+                            color = Muted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+
+                "history" -> {
+                    PageTitle("History", "// link yang pernah lu pake.")
+                    EmptyBox("Belum ada history.\nNanti kita bikin kesimpen otomatis di tahap 2.")
+                }
+
+                "video" -> {
+                    PageTitle("Video Download", "// file di folder downloads, bisa diputar & dihapus.")
+                    EmptyBox("Belum ada daftar file.\nNanti kita bikin di tahap 3.")
+                }
+
+                "donate" -> {
+                    PageTitle(
+                        "Donate",
+                        "// tool ini gratis. kalau ngebantu, traktir kopi boleh banget."
+                    )
+                    Button(
+                        onClick = {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://saweria.co/codetfamz8")
+                                )
+                            )
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Green,
+                            contentColor = Color.Black
+                        )
+                    ) {
+                        Text(
+                            "Donasi di Saweria",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
-        ) { Text("Update Mesin Download") }
-
-        if (busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            if (progress > 0f) Text("Progress: ${progress.toInt()}%")
         }
 
-        Text(status)
+        // Menu bawah
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Panel)
+                .padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            MenuItem("> download", page == "download") { page = "download" }
+            MenuItem("> history", page == "history") { page = "history" }
+            MenuItem("> video", page == "video") { page = "video" }
+            MenuItem("> donate", page == "donate") { page = "donate" }
+        }
     }
+}
+
+@Composable
+fun PageTitle(title: String, subtitle: String) {
+    Text(
+        title,
+        color = Color.White,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp
+    )
+    Text(subtitle, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+}
+
+@Composable
+fun EmptyBox(text: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Muted, RoundedCornerShape(8.dp))
+            .background(Panel, RoundedCornerShape(8.dp))
+            .padding(16.dp)
+    ) {
+        Text(text, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+    }
+}
+
+@Composable
+fun MenuItem(label: String, active: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (active) Green else Muted,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+        fontSize = 12.sp,
+        modifier = Modifier
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+    )
 }
 
 fun saveToDownloads(context: Context, file: File): String {

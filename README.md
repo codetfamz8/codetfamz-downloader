@@ -5,7 +5,7 @@
 CodetFamz Downloader is a simple Android app for saving your favorite media to your gallery. Just paste a link, pick a format, tap download. Done.
 
 
-[[Donate via Saweria](https://img.shields.io/badge/💛_Support_via-Saweria-orange?style=for-the-badge)](https://saweria.co/codetfamz8)
+[[Donate via Saweria](https://img.shields.io/badge/💛_Support_via-Saweria-orange?style=for-the-badge)](https://saweria.co/codetfamz)
 
 ---
 
@@ -49,7 +49,7 @@ This app is built and maintained in my spare time, and it will always stay *free
 
 If this app helps you and you would like to buy me a coffee to keep new features coming, you can donate any amount through Saweria:
 
-👉 *https://saweria.co/codetfamz8
+👉 *https://saweria.co/codetfamz
 
 Every donation, no matter how small, means a lot. Can't donate? No problem at all. Sharing this app with your friends is already a huge support. Thank you! 🙏
 
